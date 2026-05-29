@@ -1,0 +1,114 @@
+version: '6.8.3'
+
+services:
+  db:
+    image: mysql:5.7
+    container_name: wordpress_db
+    restart: always
+    environment:
+      MYSQL_DATABASE: wordpress
+      MYSQL_USER: wp_user
+      MYSQL_PASSWORD: 3_DTJtme_kFWQyqf
+      MYSQL_ROOT_PASSWORD: 3_DTJtme_kFWQyqf
+    volumes:
+      - db_data:/var/lib/mysql
+    networks:
+      - proxy
+
+  wordpress:
+    image: wordpress:php8.2-fpm
+    container_name: wordpress_app
+    restart: always
+    depends_on:
+      - db
+    environment:
+      WORDPRESS_DB_HOST: db:3306
+      WORDPRESS_DB_USER: wp_user
+      WORDPRESS_DB_PASSWORD: 3_DTJtme_kFWQyqf
+      WORDPRESS_DB_NAME: wordpress
+      WORDPRESS_CONFIG_EXTRA: |
+        define('WP_CACHE', true);
+        define('WP_REDIS_HOST', 'redis');
+        define('WP_REDIS_PORT', 6379);
+        define('WP_REDIS_TIMEOUT', 1);
+        define('WP_REDIS_READ_TIMEOUT', 1);
+        define('WP_REDIS_DATABASE', 0);
+    volumes:
+      - ./wordpress:/var/www/html     
+      - ./php/php.ini:/usr/local/etc/php/conf.d/custom.ini
+    networks:
+      - proxy
+
+  nginx:
+    image: nginx:latest
+    container_name: wordpress_nginx
+    restart: always
+    depends_on:
+      - wordpress
+    volumes:
+      - ./wordpress:/var/www/html
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf
+    networks:
+      - proxy
+
+  varnish:
+    image: varnish:7
+    container_name: wordpress_varnish
+    restart: always
+    depends_on:
+      - nginx
+    volumes:
+      - ./varnish/default.vcl:/etc/varnish/default.vcl
+    environment:
+      VARNISH_SIZE: 256M
+    ports:
+      - "8080:80"
+    networks:
+      - proxy
+
+  redis:
+    image: redis:alpine
+    container_name: redis
+    restart: always
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    networks:
+      - proxy    
+
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin
+    container_name: phpmyadmin
+    restart: always
+    depends_on:
+      - db
+    environment:
+      PMA_HOST: db
+      MYSQL_ROOT_PASSWORD: 3_DTJtme_kFWQyqf
+      UPLOAD_LIMIT: 10000M
+    networks:
+      - proxy
+
+  nginx-proxy-manager:
+    image: jc21/nginx-proxy-manager:latest
+    container_name: nginx_proxy_manager
+    restart: always
+    ports:
+      - "80:80"
+      - "81:81"
+      - "443:443"
+    volumes:
+      - npm_data:/data
+      - npm_letsencrypt:/etc/letsencrypt
+    networks:
+      - proxy
+
+volumes:
+  db_data:
+  redis_data:
+  npm_data:
+  npm_letsencrypt:
+
+networks:
+  proxy:
+    external: true
